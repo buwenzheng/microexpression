@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import type {
   FlashAttemptRecord,
   LearningProgressState,
@@ -7,11 +15,23 @@ import type {
 } from '../types/microexpression';
 import {
   addSelfCheckEntry,
+  DEFAULT_LEARNING_STATE,
+  estimateStateStorageBreakdown,
   loadLearningState,
+  mergeLearningStates,
+  normalizeLearningState,
   removeStudyNote,
-  saveLearningState,
   upsertStudyNote,
-} from '../store/learningStore';
+  type StateStorageBreakdown,
+} from './learningStore';
+import {
+  hydrateAndMigrateStorage,
+  isIndexedDbSupported,
+  persistLearningState,
+  queryBrowserStorageQuota,
+  type BrowserQuotaEstimate,
+  type StorageBackend,
+} from './idbStorage';
 
 export interface NoteDraftPrefill {
   noteId?: string;
@@ -39,14 +59,91 @@ interface LearningContextValue {
   closeNoteDrawer: () => void;
   resetAll: () => void;
   importStateJson: (jsonStr: string) => boolean;
+  storageBackend: StorageBackend;
+  storageReady: boolean;
+  migratedFromLegacy: boolean;
+  storageError: string | null;
+  clearStorageError: () => void;
+  storageBreakdown: StateStorageBreakdown;
+  browserQuota: BrowserQuotaEstimate;
 }
 
 const LearningContext = createContext<LearningContextValue | null>(null);
 
 export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<LearningProgressState>(() => loadLearningState());
+  const [persistSeq, setPersistSeq] = useState(0);
   const [noteDrawerOpen, setNoteDrawerOpen] = useState(false);
   const [notePrefill, setNotePrefill] = useState<NoteDraftPrefill | null>(null);
+
+  const [storageBackend, setStorageBackend] = useState<StorageBackend>(() =>
+    isIndexedDbSupported() ? 'indexeddb' : 'localstorage',
+  );
+  const [storageReady, setStorageReady] = useState(false);
+  const [migratedFromLegacy, setMigratedFromLegacy] = useState(false);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [browserQuota, setBrowserQuota] = useState<BrowserQuotaEstimate>({});
+
+  const backendRef = useRef<StorageBackend>(storageBackend);
+  const mutatedBeforeHydrationRef = useRef(false);
+  const resetBeforeHydrationRef = useRef(false);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    let active = true;
+    const hydrationTask = (async () => {
+      const result = await hydrateAndMigrateStorage();
+      if (!active) return;
+
+      backendRef.current = result.backend;
+      setStorageBackend(result.backend);
+      setMigratedFromLegacy(result.migratedFromLegacy);
+
+      if (!resetBeforeHydrationRef.current) {
+        if (!mutatedBeforeHydrationRef.current) {
+          setState(result.state);
+        } else {
+          setState((current) => mergeLearningStates(result.state, current));
+          setPersistSeq((s) => s + 1);
+        }
+      }
+      setStorageReady(true);
+      const quota = await queryBrowserStorageQuota();
+      if (active) setBrowserQuota(quota);
+    })();
+
+    writeQueueRef.current = hydrationTask;
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (persistSeq === 0) return;
+    const snapshot = state;
+    let active = true;
+
+    writeQueueRef.current = writeQueueRef.current.then(async () => {
+      const res = await persistLearningState(snapshot, backendRef.current);
+      if (!active) return;
+      if (!res.ok) {
+        setStorageError(res.error ?? '本地学习数据保存失败，请及时导出备份。');
+      } else {
+        setStorageError(null);
+      }
+      const quota = await queryBrowserStorageQuota();
+      if (active) setBrowserQuota(quota);
+    });
+
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [persistSeq]);
+
+  const clearStorageError = useCallback(() => {
+    setStorageError(null);
+  }, []);
 
   const openNoteDrawer = useCallback((prefill?: NoteDraftPrefill) => {
     setNotePrefill(prefill ?? null);
@@ -58,11 +155,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const update = useCallback((updater: (prev: LearningProgressState) => LearningProgressState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      saveLearningState(next);
-      return next;
-    });
+    mutatedBeforeHydrationRef.current = true;
+    setState((prev) => updater(prev));
+    setPersistSeq((s) => s + 1);
   }, []);
 
   const toggleChapterDone = useCallback(
@@ -103,9 +198,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [update],
   );
 
-  const saveSelfCheck = useCallback((entry: SelfCheckEntry) => {
-    setState((prev) => addSelfCheckEntry(prev, entry));
-  }, []);
+  const saveSelfCheck = useCallback(
+    (entry: SelfCheckEntry) => {
+      update((prev) => addSelfCheckEntry(prev, entry));
+    },
+    [update],
+  );
 
   const deleteSelfCheck = useCallback(
     (id: string) => {
@@ -117,43 +215,42 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [update],
   );
 
-  const saveNote = useCallback((note: StudyNote) => {
-    setState((prev) => upsertStudyNote(prev, note));
-  }, []);
+  const saveNote = useCallback(
+    (note: StudyNote) => {
+      update((prev) => upsertStudyNote(prev, note));
+    },
+    [update],
+  );
 
-  const deleteNote = useCallback((id: string) => {
-    setState((prev) => removeStudyNote(prev, id));
-  }, []);
+  const deleteNote = useCallback(
+    (id: string) => {
+      update((prev) => removeStudyNote(prev, id));
+    },
+    [update],
+  );
 
   const resetAll = useCallback(() => {
-    const empty: LearningProgressState = {
-      completedChapters: [],
-      completedExercises: [],
-      attempts: [],
-      selfChecks: [],
-      notes: [],
-    };
-    saveLearningState(empty);
-    setState(empty);
+    resetBeforeHydrationRef.current = true;
+    mutatedBeforeHydrationRef.current = true;
+    setState({ ...DEFAULT_LEARNING_STATE });
+    setPersistSeq((s) => s + 1);
   }, []);
 
   const importStateJson = useCallback((jsonStr: string) => {
     try {
       const parsed = JSON.parse(jsonStr) as Partial<LearningProgressState>;
-      const normalized: LearningProgressState = {
-        completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters : [],
-        completedExercises: Array.isArray(parsed.completedExercises) ? parsed.completedExercises : [],
-        attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
-        selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks : [],
-        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-      };
-      saveLearningState(normalized);
+      const normalized = normalizeLearningState(parsed);
+      resetBeforeHydrationRef.current = true;
+      mutatedBeforeHydrationRef.current = true;
       setState(normalized);
+      setPersistSeq((s) => s + 1);
       return true;
     } catch {
       return false;
     }
   }, []);
+
+  const storageBreakdown = useMemo(() => estimateStateStorageBreakdown(state), [state]);
 
   return (
     <LearningContext.Provider
@@ -172,6 +269,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         closeNoteDrawer,
         resetAll,
         importStateJson,
+        storageBackend,
+        storageReady,
+        migratedFromLegacy,
+        storageError,
+        clearStorageError,
+        storageBreakdown,
+        browserQuota,
       }}
     >
       {children}

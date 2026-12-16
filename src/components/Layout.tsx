@@ -13,6 +13,7 @@ import {
   X,
   CheckCircle2,
   Search,
+  AlertTriangle,
 } from 'lucide-react';
 import { CHAPTER_MODULES } from '../data/chapters';
 import { useLearning } from '../store/LearningContext';
@@ -33,7 +34,7 @@ const NAV_ITEMS = [
 export const Layout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const { state, openNoteDrawer } = useLearning();
+  const { state, openNoteDrawer, storageError, clearStorageError, storageBackend } = useLearning();
   const navigate = useNavigate();
 
   const matchingFigures = searchQuery.trim()
@@ -215,6 +216,36 @@ export const Layout: React.FC = () => {
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+        {storageError && (
+          <div
+            role="alert"
+            className="mb-5 p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 flex items-start justify-between gap-3 text-xs shadow-sm"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold">本地存储写入异常，请注意备份数据</div>
+                <p>{storageError}</p>
+                <div className="flex flex-wrap gap-3 pt-0.5">
+                  <NavLink to="/notes" className="font-bold text-rose-700 underline">
+                    前往 Obsidian 笔记中心导出
+                  </NavLink>
+                  <NavLink to="/analytics" className="font-bold text-rose-700 underline">
+                    前往档案页管理存储与 JSON 备份
+                  </NavLink>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearStorageError}
+              className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 shrink-0"
+              aria-label="关闭存储警告"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
         <Outlet />
       </main>
 
@@ -225,7 +256,11 @@ export const Layout: React.FC = () => {
           <span>
             内容体系整理自《微表情解析（Unmasking the Face）》· Paul Ekman &amp; Wallace V. Friesen
           </span>
-          <span>纯前端静态训练平台 · 学习数据仅保存于本地浏览器 · 仅供个人学习研究</span>
+          <span>
+            纯前端静态训练平台 · 数据仅保存于本地浏览器（
+            {storageBackend === 'indexeddb' ? 'IndexedDB 大容量模式' : 'localStorage 回退模式'}
+            ） · 仅供个人学习研究
+          </span>
         </div>
       </footer>
     </div>

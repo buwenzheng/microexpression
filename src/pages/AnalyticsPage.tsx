@@ -1,15 +1,36 @@
 import React, { useRef, useState } from 'react';
-import { BarChart3, Download, Upload, Trash2 } from 'lucide-react';
+import { BarChart3, Download, Upload, Trash2, HardDrive, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useLearning } from '../store/LearningContext';
 import { buildConfusionMatrix, summarizeAttempts } from '../store/learningStore';
 import { ALL_EMOTIONS_FOR_QUIZ, EMOTION_META } from '../data/emotions';
 import { ALL_FLASH_ITEMS } from '../data/exercises';
 import { Link } from 'react-router-dom';
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+const LOCAL_STORAGE_SOFT_LIMIT = 5 * 1024 * 1024;
+
 export const AnalyticsPage: React.FC = () => {
-  const { state, resetAll, importStateJson } = useLearning();
+  const {
+    state,
+    resetAll,
+    importStateJson,
+    storageBackend,
+    migratedFromLegacy,
+    storageBreakdown,
+    browserQuota,
+  } = useLearning();
   const [importMsg, setImportMsg] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const localUsagePercent = Math.min(
+    100,
+    Math.round((storageBreakdown.totalBytes / LOCAL_STORAGE_SOFT_LIMIT) * 100),
+  );
 
   const stats = summarizeAttempts(state.attempts);
   const matrix = buildConfusionMatrix(state.attempts);
@@ -88,6 +109,94 @@ export const AnalyticsPage: React.FC = () => {
       {importMsg && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">{importMsg}</div>
       )}
+
+      {/* Storage Engine & Quota Monitor */}
+      <section className="bg-white border border-stone-200 rounded-2xl p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-4 h-4 text-amber-600" />
+            <h2 className="text-sm font-bold text-stone-900">本地存储引擎与容量监控</h2>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                storageBackend === 'indexeddb'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-800'
+              }`}
+            >
+              {storageBackend === 'indexeddb'
+                ? 'IndexedDB 大容量存储'
+                : 'localStorage 回退模式（约 5 MB 上限）'}
+            </span>
+          </div>
+          <div className="text-xs text-stone-500">
+            当前档案占用：<strong className="text-stone-900">{formatBytes(storageBreakdown.totalBytes)}</strong>
+            {browserQuota.quotaBytes ? (
+              <span className="ml-2">
+                （浏览器同源总配额约 {formatBytes(browserQuota.quotaBytes)}
+                {browserQuota.usageBytes !== undefined
+                  ? `，当前同源已用 ${formatBytes(browserQuota.usageBytes)}`
+                  : ''}
+                ）
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        {migratedFromLegacy && (
+          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>已自动将历史 localStorage 学习档案与笔记迁移至 IndexedDB，并释放旧存储配额。</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+            <div className="text-stone-500">随手笔记 ({state.notes.length} 篇)</div>
+            <div className="font-bold text-stone-900 mt-0.5">{formatBytes(storageBreakdown.notesBytes)}</div>
+          </div>
+          <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+            <div className="text-stone-500">自检记录及照片 ({state.selfChecks.length} 条)</div>
+            <div className="font-bold text-stone-900 mt-0.5">{formatBytes(storageBreakdown.selfChecksBytes)}</div>
+          </div>
+          <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+            <div className="text-stone-500">快闪练习日志 ({state.attempts.length} 次)</div>
+            <div className="font-bold text-stone-900 mt-0.5">{formatBytes(storageBreakdown.attemptsBytes)}</div>
+          </div>
+          <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex flex-col justify-between">
+            <div className="text-stone-500">安全建议</div>
+            <Link to="/notes" className="font-bold text-amber-700 hover:underline mt-0.5">
+              同步导出至 Obsidian →
+            </Link>
+          </div>
+        </div>
+
+        {storageBackend === 'localstorage' && (
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between text-[11px] text-stone-600">
+              <span>localStorage 参考容量使用率（按 5 MB 保守上限估算）</span>
+              <span className="font-mono font-bold">{localUsagePercent}%</span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-stone-100 overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  localUsagePercent >= 85
+                    ? 'bg-rose-500'
+                    : localUsagePercent >= 70
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                }`}
+                style={{ width: `${localUsagePercent}%` }}
+              />
+            </div>
+            {localUsagePercent >= 70 && (
+              <div className="flex items-center gap-1.5 text-[11px] text-rose-700 pt-0.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>当前浏览器处于 localStorage 回退模式且容量已接近上限，建议删除旧自检照片或导出 JSON 备份。</span>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Summary Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

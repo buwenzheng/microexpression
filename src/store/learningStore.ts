@@ -7,9 +7,9 @@ import type {
 } from '../types/microexpression';
 import { BASIC_EMOTIONS } from '../data/emotions';
 
-const STORAGE_KEY = 'microexpression_learning_v1';
+export const LEGACY_STORAGE_KEY = 'microexpression_learning_v1';
 
-const DEFAULT_STATE: LearningProgressState = {
+export const DEFAULT_LEARNING_STATE: LearningProgressState = {
   completedChapters: [],
   completedExercises: [],
   attempts: [],
@@ -17,29 +17,128 @@ const DEFAULT_STATE: LearningProgressState = {
   notes: [],
 };
 
-export function loadLearningState(): LearningProgressState {
+export interface LocalSaveResult {
+  ok: boolean;
+  bytes: number;
+  quotaExceeded: boolean;
+  error?: string;
+}
+
+export interface StateStorageBreakdown {
+  totalBytes: number;
+  notesBytes: number;
+  selfChecksBytes: number;
+  attemptsBytes: number;
+}
+
+function measureUtf8Bytes(text: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(text).length;
+  }
+  return text.length * 2;
+}
+
+export function normalizeLearningState(
+  parsed: Partial<LearningProgressState> | null | undefined,
+): LearningProgressState {
+  if (!parsed || typeof parsed !== 'object') {
+    return { ...DEFAULT_LEARNING_STATE };
+  }
+  return {
+    completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters : [],
+    completedExercises: Array.isArray(parsed.completedExercises) ? parsed.completedExercises : [],
+    attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
+    selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks : [],
+    notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+  };
+}
+
+export function hasLegacyLocalStorageState(): boolean {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STATE;
-    const parsed = JSON.parse(raw) as Partial<LearningProgressState>;
-    return {
-      completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters : [],
-      completedExercises: Array.isArray(parsed.completedExercises) ? parsed.completedExercises : [],
-      attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
-      selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks : [],
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-    };
+    return typeof localStorage !== 'undefined' && localStorage.getItem(LEGACY_STORAGE_KEY) !== null;
   } catch {
-    return DEFAULT_STATE;
+    return false;
   }
 }
 
-export function saveLearningState(state: LearningProgressState): void {
+export function clearLegacyLocalStorageState(): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    }
   } catch {
-    // Ignore quota errors in restricted browsing modes
+    // Ignore storage access errors in restricted modes
   }
+}
+
+export function loadLearningState(): LearningProgressState {
+  try {
+    if (typeof localStorage === 'undefined') return DEFAULT_LEARNING_STATE;
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!raw) return DEFAULT_LEARNING_STATE;
+    const parsed = JSON.parse(raw) as Partial<LearningProgressState>;
+    return normalizeLearningState(parsed);
+  } catch {
+    return DEFAULT_LEARNING_STATE;
+  }
+}
+
+export function isQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: number };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014
+  );
+}
+
+export function saveLearningState(state: LearningProgressState): LocalSaveResult {
+  const payload = JSON.stringify(state);
+  const bytes = measureUtf8Bytes(payload);
+  try {
+    if (typeof localStorage === 'undefined') {
+      return { ok: false, bytes, quotaExceeded: false, error: '当前运行环境不支持 localStorage' };
+    }
+    localStorage.setItem(LEGACY_STORAGE_KEY, payload);
+    return { ok: true, bytes, quotaExceeded: false };
+  } catch (err) {
+    const quotaExceeded = isQuotaError(err);
+    const error = quotaExceeded
+      ? '浏览器 localStorage 容量已满（通常上限 5 MB），新内容未能写入本地磁盘。请删除部分旧自检照片或导出备份！'
+      : err instanceof Error
+        ? `本地存储写入失败：${err.message}`
+        : '本地存储写入失败，当前浏览器可能禁用了站点存储。';
+    return { ok: false, bytes, quotaExceeded, error };
+  }
+}
+
+export function estimateStateStorageBreakdown(state: LearningProgressState): StateStorageBreakdown {
+  return {
+    totalBytes: measureUtf8Bytes(JSON.stringify(state)),
+    notesBytes: measureUtf8Bytes(JSON.stringify(state.notes)),
+    selfChecksBytes: measureUtf8Bytes(JSON.stringify(state.selfChecks)),
+    attemptsBytes: measureUtf8Bytes(JSON.stringify(state.attempts)),
+  };
+}
+
+export function mergeLearningStates(
+  base: LearningProgressState,
+  incoming: LearningProgressState,
+): LearningProgressState {
+  const mergeIds = (a: string[], b: string[]) => Array.from(new Set([...a, ...b]));
+  const mergeById = <T extends { id: string }>(newer: T[], older: T[]): T[] => {
+    const seen = new Set(newer.map((item) => item.id));
+    return [...newer, ...older.filter((item) => !seen.has(item.id))];
+  };
+  return {
+    completedChapters: mergeIds(base.completedChapters, incoming.completedChapters),
+    completedExercises: mergeIds(base.completedExercises, incoming.completedExercises),
+    attempts: mergeById(incoming.attempts, base.attempts),
+    selfChecks: mergeById(incoming.selfChecks, base.selfChecks),
+    notes: mergeById(incoming.notes, base.notes),
+  };
 }
 
 export function evaluateAnswer(
@@ -109,12 +208,10 @@ export function addSelfCheckEntry(
   state: LearningProgressState,
   entry: SelfCheckEntry,
 ): LearningProgressState {
-  const next: LearningProgressState = {
+  return {
     ...state,
     selfChecks: [entry, ...state.selfChecks],
   };
-  saveLearningState(next);
-  return next;
 }
 
 export function upsertStudyNote(
@@ -125,22 +222,18 @@ export function upsertStudyNote(
   const nextNotes = exists
     ? state.notes.map((n) => (n.id === note.id ? note : n))
     : [note, ...state.notes];
-  const next: LearningProgressState = {
+  return {
     ...state,
     notes: nextNotes,
   };
-  saveLearningState(next);
-  return next;
 }
 
 export function removeStudyNote(
   state: LearningProgressState,
   noteId: string,
 ): LearningProgressState {
-  const next: LearningProgressState = {
+  return {
     ...state,
     notes: state.notes.filter((n) => n.id !== noteId),
   };
-  saveLearningState(next);
-  return next;
 }

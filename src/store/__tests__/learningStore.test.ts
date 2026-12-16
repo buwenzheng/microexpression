@@ -1,11 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   buildConfusionMatrix,
+  DEFAULT_LEARNING_STATE,
+  estimateStateStorageBreakdown,
   evaluateAnswer,
+  LEGACY_STORAGE_KEY,
+  mergeLearningStates,
   removeStudyNote,
+  saveLearningState,
   summarizeAttempts,
   upsertStudyNote,
 } from '../learningStore';
+import { hydrateAndMigrateStorage } from '../idbStorage';
 import { evaluatePuzzleCombination } from '../../data/puzzleRules';
 import { BOOK_FIGURES, FIGURE_BY_ID } from '../../data/figures';
 import {
@@ -122,6 +128,153 @@ describe('learningStore & analytics', () => {
 
     const s4 = removeStudyNote(s3, 'n-2');
     expect(s4.notes.map((n) => n.id)).toEqual(['n-1']);
+  });
+
+  it('reports QuotaExceededError instead of silently ignoring failed localStorage saves', () => {
+    const quotaErr = new DOMException('Quota exceeded', 'QuotaExceededError');
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw quotaErr;
+    });
+    const res = saveLearningState(DEFAULT_LEARNING_STATE);
+    expect(res.ok).toBe(false);
+    expect(res.quotaExceeded).toBe(true);
+    expect(res.error).toContain('localStorage');
+    spy.mockRestore();
+  });
+
+  it('estimates per-section byte breakdown and merges concurrent states safely', () => {
+    const base: LearningProgressState = {
+      ...DEFAULT_LEARNING_STATE,
+      completedChapters: ['ch1'],
+      notes: [
+        {
+          id: 'n1',
+          title: '旧笔记',
+          content: '内容 A',
+          tags: [],
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      ],
+    };
+    const incoming: LearningProgressState = {
+      ...DEFAULT_LEARNING_STATE,
+      completedChapters: ['ch4'],
+      notes: [
+        {
+          id: 'n2',
+          title: '新笔记',
+          content: '内容 B'.repeat(50),
+          tags: [],
+          createdAt: 200,
+          updatedAt: 200,
+        },
+      ],
+    };
+
+    const merged = mergeLearningStates(base, incoming);
+    expect(merged.completedChapters).toEqual(['ch1', 'ch4']);
+    expect(merged.notes.map((n) => n.id)).toEqual(['n2', 'n1']);
+
+    const breakdown = estimateStateStorageBreakdown(merged);
+    expect(breakdown.notesBytes).toBeGreaterThan(100);
+    expect(breakdown.totalBytes).toBeGreaterThanOrEqual(breakdown.notesBytes);
+  });
+
+  it('falls back cleanly to legacy localStorage when IndexedDB is unavailable', async () => {
+    localStorage.setItem(
+      LEGACY_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_LEARNING_STATE,
+        completedChapters: ['ch2'],
+      }),
+    );
+
+    const hydrated = await hydrateAndMigrateStorage();
+    expect(hydrated.backend).toBe('localstorage');
+    expect(hydrated.migratedFromLegacy).toBe(false);
+    expect(hydrated.state.completedChapters).toEqual(['ch2']);
+  });
+
+  it('migrates legacy localStorage data into IndexedDB and clears legacy key', async () => {
+    localStorage.setItem(
+      LEGACY_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_LEARNING_STATE,
+        completedChapters: ['ch4'],
+      }),
+    );
+
+    const records = new Map<string, unknown>();
+    const mockDb = {
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => ({}),
+      transaction: () => {
+        const tx: Record<string, unknown> = {
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          objectStore: () => ({
+            get: (key: string) => {
+              const req: Record<string, unknown> = { result: records.get(key) ?? null, onsuccess: null, onerror: null };
+              queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
+              return req;
+            },
+            put: (val: unknown, key: string) => {
+              records.set(key, val);
+              queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.());
+            },
+          }),
+        };
+        return tx;
+      },
+      close: () => {},
+    };
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const req: Record<string, unknown> = { result: mockDb, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+        queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
+        return req;
+      },
+    });
+
+    const hydrated = await hydrateAndMigrateStorage();
+    expect(hydrated.backend).toBe('indexeddb');
+    expect(hydrated.migratedFromLegacy).toBe(true);
+    expect(hydrated.state.completedChapters).toEqual(['ch4']);
+    expect(localStorage.getItem(LEGACY_STORAGE_KEY)).toBeNull();
+    expect(records.has('primary')).toBe(true);
+
+    // If both IndexedDB and legacy localStorage have distinct records, merge non-destructively
+    localStorage.setItem(
+      LEGACY_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_LEARNING_STATE,
+        completedChapters: ['ch1'],
+        notes: [
+          {
+            id: 'legacy-n1',
+            title: '旧版笔记',
+            content: '旧内容',
+            tags: [],
+            createdAt: 100,
+            updatedAt: 100,
+          },
+        ],
+      }),
+    );
+    const mergedHydrate = await hydrateAndMigrateStorage();
+    expect(mergedHydrate.backend).toBe('indexeddb');
+    expect(mergedHydrate.migratedFromLegacy).toBe(true);
+    expect(mergedHydrate.state.completedChapters).toEqual(['ch1', 'ch4']);
+    expect(mergedHydrate.state.notes.map((n) => n.id)).toEqual(['legacy-n1']);
+    expect(localStorage.getItem(LEGACY_STORAGE_KEY)).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
   });
 });
 

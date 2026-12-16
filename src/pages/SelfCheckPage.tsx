@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
-import { Camera, Upload, Trash2, ShieldCheck, BookOpen } from 'lucide-react';
+import { Camera, Upload, Trash2, ShieldCheck, BookOpen, X } from 'lucide-react';
 import { PERSONALITY_EXPRESSION_TYPES, SELF_CHECK_STAGES } from '../data/selfCheckData';
 import { ALL_EMOTIONS_FOR_QUIZ, EMOTION_META } from '../data/emotions';
 import { useLearning } from '../store/LearningContext';
+import { compressImageFile, estimateDataUrlBytes } from '../utils/imageCompress';
 import type { EmotionId } from '../types/microexpression';
 
 export const SelfCheckPage: React.FC = () => {
@@ -14,6 +15,7 @@ export const SelfCheckPage: React.FC = () => {
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -69,16 +71,26 @@ export const SelfCheckPage: React.FC = () => {
     stopCamera();
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPreviewDataUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setCameraError('');
+    setCompressingPhoto(true);
+    try {
+      const compressedDataUrl = await compressImageFile(file, {
+        maxWidth: 480,
+        maxHeight: 640,
+        quality: 0.8,
+      });
+      setPreviewDataUrl(compressedDataUrl);
+    } catch (err) {
+      setCameraError(
+        err instanceof Error ? err.message : '照片处理失败，请改用 JPEG / PNG 图片重试。',
+      );
+    } finally {
+      setCompressingPhoto(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -195,10 +207,19 @@ export const SelfCheckPage: React.FC = () => {
 
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-medium text-stone-700 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
-                <span>上传本地照片</span>
-                <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                <span>{compressingPhoto ? '压缩处理中...' : '上传本地照片'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileUpload}
+                  disabled={compressingPhoto}
+                  className="hidden"
+                />
               </label>
             </div>
+            <p className="text-[11px] text-stone-400">
+              本地上传照片会自动压缩至 ≤480×640 JPEG（约 20~50 KB），避免占用过多浏览器存储。
+            </p>
             {cameraError && <p className="text-[11px] text-rose-600">{cameraError}</p>}
 
             {cameraActive && (
@@ -212,11 +233,27 @@ export const SelfCheckPage: React.FC = () => {
             )}
 
             {previewDataUrl && !cameraActive && (
-              <img
-                src={previewDataUrl}
-                alt="自检快照"
-                className="w-48 h-64 object-cover rounded-xl border border-stone-300"
-              />
+              <div className="inline-block space-y-1.5">
+                <div className="relative inline-block">
+                  <img
+                    src={previewDataUrl}
+                    alt="自检快照"
+                    className="w-48 h-64 object-cover rounded-xl border border-stone-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDataUrl('')}
+                    className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/65 hover:bg-black/80 text-white"
+                    aria-label="移除预览照片"
+                    title="移除照片"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="text-[11px] text-stone-500">
+                  已压缩优化 · 约 {Math.max(1, Math.round(estimateDataUrlBytes(previewDataUrl) / 1024))} KB
+                </div>
+              </div>
             )}
           </div>
 

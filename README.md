@@ -12,7 +12,7 @@
 | **GitHub 仓库地址** | https://github.com/buwenzheng/microexpression |
 | **Git Clone 地址** | `https://github.com/buwenzheng/microexpression.git` |
 | **默认分支** | `main` |
-| **当前已发布版本 Tag** | `v1.0.0`、`v1.0.1`、`v1.1.0` |
+| **当前已发布版本 Tag** | `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.2.0` |
 
 ### 页面直达路由（HashRouter）
 
@@ -55,7 +55,7 @@
 6. **33 种混合情绪 6×6 矩阵与易混淆双图对比**
    - 一键对比「惊讶 vs 恐惧」「恐惧 vs 悲伤」「愤怒 vs 厌恶」「真笑 vs 假笑」等高频混淆对，支持全书原图图号检索。
 7. **本地隐私《表情自检》工作台 & 混淆诊断报告**
-   - 依据 8 种个性表情类型与 3 阶段自检法，支持本地浏览器摄像头抓拍/照片上传（零网络上传），自动统计一眨眼混淆矩阵并支持 JSON 学习档案导入/导出。
+   - 依据 8 种个性表情类型与 3 阶段自检法，支持本地浏览器摄像头抓拍/照片上传（零网络上传，上传图片自动 Canvas 压缩至 `≤480×640 JPEG`），自动统计一眨眼混淆矩阵并支持 JSON 学习档案导入/导出。
 8. **随时随手笔记与 Obsidian Vault 一键迁移（`v1.1.0` 新增）**
    - **全局随手笔记抽屉**：在任意页面点击顶部 **「随手笔记」** 或按快捷键 `Alt + N` 呼出，自动关联当前章节与上下文，内置 Obsidian Callout 与三区观察模板。
    - **上下文一键摘录与错题复盘**：支持从章节小节（**「摘录到笔记」**）、快闪答案核对（**「记入错题/复盘笔记」**）、拼合实验判定（**「记录实验结论」**）直接将要点与原书图号写入笔记。
@@ -63,6 +63,9 @@
      - 直接写入本地 Obsidian 仓库目录（基于浏览器 `showDirectoryPicker`）；
      - 打包下载 UTF-8 `.zip` 格式完整 Obsidian Vault（含 `00-微表情解析学习MOC.md`、个人随手笔记、可选附带全书章节知识体系卡片与 `01-快闪错题复盘.md`）；
      - 单篇笔记复制或导出为带 YAML Frontmatter 与 `[[双向链接]]` 的 `.md` 文件。
+9. **大容量本地存储与无损旧数据迁移（`v1.2.0` 升级）**
+   - 优先使用 **IndexedDB** 存储笔记、进度与自检照片（回退模式下兼容 `localStorage`），首次打开自动将旧版 `localStorage` 档案无损迁移并释放配额。
+   - 不再静默忽略存储异常，写入失败时弹出顶部全局告警；可在 `#/analytics` 页面实时查看存储引擎状态、分项字节占用及浏览器同源配额。
 
 ---
 
@@ -85,9 +88,9 @@
 │   │   └── QuickNoteDrawer.tsx        # Alt+N 全局随手笔记抽屉
 │   ├── data/                          # 原书章节、基本情绪、混合矩阵、图库、拼图与练习数据
 │   ├── pages/                         # 各业务页面（总览/章节/快闪/矩阵/拼图/自检/笔记/诊断）
-│   ├── store/                         # localStorage 持久化状态、统计分析与单元测试
+│   ├── store/                         # IndexedDB/localStorage 持久化迁移引擎、统计分析与单元测试
 │   ├── types/microexpression.ts       # 核心领域模型与 StudyNote 类型定义
-│   └── utils/                         # Obsidian Markdown/MOC 转换、纯 TS ZIP 生成与导出测试
+│   └── utils/                         # Obsidian 导出、纯 TS ZIP 生成与图片压缩工具及单元测试
 ├── index.html
 ├── package.json
 └── vite.config.ts                     # 默认 base: '/microexpression/'（支持 VITE_BASE_PATH 覆盖）
