@@ -10,6 +10,7 @@ import {
   Sparkles,
   FlaskConical,
   HelpCircle,
+  StickyNote,
 } from 'lucide-react';
 import { CHAPTER_MODULES } from '../data/chapters';
 import { FIGURE_BY_ID } from '../data/figures';
@@ -200,7 +201,7 @@ const ExerciseBlock: React.FC<{
 export const ChapterLearnPage: React.FC = () => {
   const { chapterId } = useParams<{ chapterId: string }>();
   const navigate = useNavigate();
-  const { state, toggleChapterDone, markExerciseDone } = useLearning();
+  const { state, toggleChapterDone, markExerciseDone, openNoteDrawer } = useLearning();
   const [selectedFigId, setSelectedFigId] = useState<string | null>(null);
 
   const chapterIndex = CHAPTER_MODULES.findIndex((c) => c.id === chapterId);
@@ -280,18 +281,37 @@ export const ChapterLearnPage: React.FC = () => {
               <span className="text-xs text-stone-400 font-mono">{chapter.bookPages}</span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleChapterDone(chapter.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-                isChapterDone
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                  : 'bg-stone-50 border-stone-300 text-stone-700 hover:bg-amber-50 hover:border-amber-300'
-              }`}
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{isChapterDone ? '本章已学完' : '标记本章已学完'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  openNoteDrawer({
+                    title: `${chapter.chapterLabel} · ${chapter.title}`,
+                    chapterId: chapter.id,
+                    tags: ['微表情解析', chapter.chapterLabel],
+                    contextLabel: `${chapter.chapterLabel} ${chapter.title}`,
+                    appendMode: true,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors"
+              >
+                <StickyNote className="w-3.5 h-3.5" />
+                <span>记一笔</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleChapterDone(chapter.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                  isChapterDone
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                    : 'bg-stone-50 border-stone-300 text-stone-700 hover:bg-amber-50 hover:border-amber-300'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isChapterDone ? '本章已学完' : '标记本章已学完'}</span>
+              </button>
+            </div>
           </div>
 
           <div>
@@ -314,7 +334,27 @@ export const ChapterLearnPage: React.FC = () => {
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-stone-900">{sec.title}</h2>
-                <span className="text-[11px] font-mono text-stone-400 shrink-0">{sec.bookPageRange}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[11px] font-mono text-stone-400">{sec.bookPageRange}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openNoteDrawer({
+                        title: `${chapter.chapterLabel} · ${chapter.title}`,
+                        chapterId: chapter.id,
+                        tags: ['微表情解析', chapter.chapterLabel],
+                        contextLabel: `${chapter.chapterLabel} / ${sec.title}`,
+                        appendMode: true,
+                        content: `### ${sec.title} (${sec.bookPageRange})\n> ${sec.summary}\n\n- `,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors"
+                    title="将本节要点摘录到随手笔记"
+                  >
+                    <StickyNote className="w-3 h-3" />
+                    <span>摘录到笔记</span>
+                  </button>
+                </div>
               </div>
               <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">{sec.summary}</p>
               <ul className="space-y-2 pt-1">

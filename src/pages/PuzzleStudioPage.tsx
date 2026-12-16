@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Puzzle, AlertOctagon, CheckCircle2, RotateCcw, BookOpen } from 'lucide-react';
+import { Puzzle, AlertOctagon, CheckCircle2, RotateCcw, BookOpen, StickyNote } from 'lucide-react';
 import { ALL_EMOTIONS_FOR_QUIZ, EMOTION_META } from '../data/emotions';
 import { FIGURE_BY_ID } from '../data/figures';
 import { evaluatePuzzleCombination, PUZZLE_PRESET_TASKS } from '../data/puzzleRules';
+import { useLearning } from '../store/LearningContext';
 import type { EmotionId } from '../types/microexpression';
 
 const SUBJECT_PORTRAITS: Record<'patricia' | 'john', Record<EmotionId, string>> = {
@@ -27,6 +28,7 @@ const SUBJECT_PORTRAITS: Record<'patricia' | 'john', Record<EmotionId, string>> 
 };
 
 export const PuzzleStudioPage: React.FC = () => {
+  const { openNoteDrawer } = useLearning();
   const [subject, setSubject] = useState<'patricia' | 'john'>('patricia');
   const [upper, setUpper] = useState<EmotionId>('surprise');
   const [middle, setMiddle] = useState<EmotionId>('neutral');
@@ -243,6 +245,33 @@ export const PuzzleStudioPage: React.FC = () => {
                 </div>
               </div>
             )}
+
+            <div className="pt-1 flex justify-end">
+              <button
+                type="button"
+                onClick={() =>
+                  openNoteDrawer({
+                    title: '三区拼合实验室笔记',
+                    chapterId: 'ch9',
+                    tags: ['混合表情', '三区拼合', evaluation.valid ? '有效混合' : '解剖冲突'],
+                    figureIds: refFigure ? [refFigure.id] : undefined,
+                    contextLabel: `${EMOTION_META[upper].name} + ${EMOTION_META[middle].name} + ${EMOTION_META[lower].name}`,
+                    appendMode: true,
+                    content: [
+                      `### 拼合实验：额眉[${EMOTION_META[upper].name}] + 眼睑[${EMOTION_META[middle].name}] + 下脸[${EMOTION_META[lower].name}]`,
+                      `- **判定结果**：${evaluation.label} (${evaluation.valid ? '有效/可出现' : '违背解剖学'})`,
+                      `- **解析**：${evaluation.explanation}`,
+                      ...(refFigure ? [`- **原书对照图**：图 ${refFigure.id} (${refFigure.title}, P.${refFigure.bookPage})`] : []),
+                      '- **实验体会**：',
+                    ].join('\n'),
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-white/80 hover:bg-amber-50 text-amber-800 text-xs font-medium transition-colors"
+              >
+                <StickyNote className="w-3.5 h-3.5" />
+                <span>记录实验结论</span>
+              </button>
+            </div>
           </div>
 
           {/* Chapter Preset Experiments */}

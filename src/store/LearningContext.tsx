@@ -3,12 +3,26 @@ import type {
   FlashAttemptRecord,
   LearningProgressState,
   SelfCheckEntry,
+  StudyNote,
 } from '../types/microexpression';
 import {
   addSelfCheckEntry,
   loadLearningState,
+  removeStudyNote,
   saveLearningState,
+  upsertStudyNote,
 } from '../store/learningStore';
+
+export interface NoteDraftPrefill {
+  noteId?: string;
+  title?: string;
+  content?: string;
+  tags?: string[];
+  chapterId?: string;
+  figureIds?: string[];
+  contextLabel?: string;
+  appendMode?: boolean;
+}
 
 interface LearningContextValue {
   state: LearningProgressState;
@@ -17,6 +31,12 @@ interface LearningContextValue {
   recordAttempt: (attempt: FlashAttemptRecord) => void;
   saveSelfCheck: (entry: SelfCheckEntry) => void;
   deleteSelfCheck: (id: string) => void;
+  saveNote: (note: StudyNote) => void;
+  deleteNote: (id: string) => void;
+  noteDrawerOpen: boolean;
+  notePrefill: NoteDraftPrefill | null;
+  openNoteDrawer: (prefill?: NoteDraftPrefill) => void;
+  closeNoteDrawer: () => void;
   resetAll: () => void;
   importStateJson: (jsonStr: string) => boolean;
 }
@@ -25,6 +45,17 @@ const LearningContext = createContext<LearningContextValue | null>(null);
 
 export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<LearningProgressState>(() => loadLearningState());
+  const [noteDrawerOpen, setNoteDrawerOpen] = useState(false);
+  const [notePrefill, setNotePrefill] = useState<NoteDraftPrefill | null>(null);
+
+  const openNoteDrawer = useCallback((prefill?: NoteDraftPrefill) => {
+    setNotePrefill(prefill ?? null);
+    setNoteDrawerOpen(true);
+  }, []);
+
+  const closeNoteDrawer = useCallback(() => {
+    setNoteDrawerOpen(false);
+  }, []);
 
   const update = useCallback((updater: (prev: LearningProgressState) => LearningProgressState) => {
     setState((prev) => {
@@ -86,12 +117,21 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [update],
   );
 
+  const saveNote = useCallback((note: StudyNote) => {
+    setState((prev) => upsertStudyNote(prev, note));
+  }, []);
+
+  const deleteNote = useCallback((id: string) => {
+    setState((prev) => removeStudyNote(prev, id));
+  }, []);
+
   const resetAll = useCallback(() => {
     const empty: LearningProgressState = {
       completedChapters: [],
       completedExercises: [],
       attempts: [],
       selfChecks: [],
+      notes: [],
     };
     saveLearningState(empty);
     setState(empty);
@@ -105,6 +145,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         completedExercises: Array.isArray(parsed.completedExercises) ? parsed.completedExercises : [],
         attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
         selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks : [],
+        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
       };
       saveLearningState(normalized);
       setState(normalized);
@@ -123,6 +164,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         recordAttempt,
         saveSelfCheck,
         deleteSelfCheck,
+        saveNote,
+        deleteNote,
+        noteDrawerOpen,
+        notePrefill,
+        openNoteDrawer,
+        closeNoteDrawer,
         resetAll,
         importStateJson,
       }}

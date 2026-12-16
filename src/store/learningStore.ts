@@ -3,6 +3,7 @@ import type {
   FlashAttemptRecord,
   LearningProgressState,
   SelfCheckEntry,
+  StudyNote,
 } from '../types/microexpression';
 import { BASIC_EMOTIONS } from '../data/emotions';
 
@@ -13,6 +14,7 @@ const DEFAULT_STATE: LearningProgressState = {
   completedExercises: [],
   attempts: [],
   selfChecks: [],
+  notes: [],
 };
 
 export function loadLearningState(): LearningProgressState {
@@ -25,6 +27,7 @@ export function loadLearningState(): LearningProgressState {
       completedExercises: Array.isArray(parsed.completedExercises) ? parsed.completedExercises : [],
       attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
       selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks : [],
+      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
     };
   } catch {
     return DEFAULT_STATE;
@@ -109,6 +112,34 @@ export function addSelfCheckEntry(
   const next: LearningProgressState = {
     ...state,
     selfChecks: [entry, ...state.selfChecks],
+  };
+  saveLearningState(next);
+  return next;
+}
+
+export function upsertStudyNote(
+  state: LearningProgressState,
+  note: StudyNote,
+): LearningProgressState {
+  const exists = state.notes.some((n) => n.id === note.id);
+  const nextNotes = exists
+    ? state.notes.map((n) => (n.id === note.id ? note : n))
+    : [note, ...state.notes];
+  const next: LearningProgressState = {
+    ...state,
+    notes: nextNotes,
+  };
+  saveLearningState(next);
+  return next;
+}
+
+export function removeStudyNote(
+  state: LearningProgressState,
+  noteId: string,
+): LearningProgressState {
+  const next: LearningProgressState = {
+    ...state,
+    notes: state.notes.filter((n) => n.id !== noteId),
   };
   saveLearningState(next);
   return next;

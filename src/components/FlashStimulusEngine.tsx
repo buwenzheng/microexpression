@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Timer,
   Shuffle,
+  StickyNote,
 } from 'lucide-react';
 import type { EmotionId, FlashAttemptRecord, FlashExerciseItem } from '../types/microexpression';
 import { ALL_EMOTIONS_FOR_QUIZ, EMOTION_META } from '../data/emotions';
@@ -46,7 +47,7 @@ export const FlashStimulusEngine: React.FC<FlashStimulusEngineProps> = ({
   allowNeutralOption = true,
   defaultExposureMs = 200,
 }) => {
-  const { recordAttempt } = useLearning();
+  const { recordAttempt, openNoteDrawer } = useLearning();
   const [queue, setQueue] = useState<FlashExerciseItem[]>(() => [...items]);
   const [index, setIndex] = useState(0);
   const [exposureMs, setExposureMs] = useState(defaultExposureMs);
@@ -507,7 +508,36 @@ export const FlashStimulusEngine: React.FC<FlashStimulusEngineProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ansName = EMOTION_META[currentItem.answerEmotion]?.name ?? currentItem.answerEmotion;
+                    const g1Name = firstGuess ? (EMOTION_META[firstGuess]?.name ?? firstGuess) : '未作答';
+                    const g2Name = secondGuess ? (EMOTION_META[secondGuess]?.name ?? secondGuess) : '未开启';
+                    const figTag = currentItem.figureId ? `图 ${currentItem.figureId}` : currentItem.id;
+                    openNoteDrawer({
+                      title: `${title} · 复盘笔记`,
+                      tags: ['快闪训练', isFirstOk ? '识别复盘' : '易混淆错题', currentItem.answerEmotion],
+                      figureIds: currentItem.figureId ? [currentItem.figureId] : undefined,
+                      contextLabel: `${title} / ${figTag}`,
+                      appendMode: true,
+                      content: [
+                        `### 练习复盘 · ${figTag} (${exposureMs === 0 ? '常驻' : `${exposureMs}ms`})`,
+                        `- **标准答案**：${ansName} (${currentItem.answerEmotion})`,
+                        `- **一眨眼判断**：${g1Name} ${isFirstOk ? '✅' : '❌'}`,
+                        ...(twoStageMode ? [`- **二次判断**：${g2Name} ${isSecondOk ? '✅' : '❌'}`] : []),
+                        ...(currentItem.explanation ? [`- **原书解析**：${currentItem.explanation}`] : []),
+                        '- **我的复盘**：',
+                      ].join('\n'),
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-medium transition-colors"
+                >
+                  <StickyNote className="w-3.5 h-3.5" />
+                  <span>记入错题/复盘笔记</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={goNext}

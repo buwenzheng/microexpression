@@ -8,6 +8,7 @@ import {
   Puzzle,
   Camera,
   BarChart3,
+  StickyNote,
   Menu,
   X,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
 import { CHAPTER_MODULES } from '../data/chapters';
 import { useLearning } from '../store/LearningContext';
 import { BOOK_FIGURES } from '../data/figures';
+import { QuickNoteDrawer } from './QuickNoteDrawer';
 
 const NAV_ITEMS = [
   { to: '/', label: '学习总览', icon: Compass },
@@ -24,13 +26,14 @@ const NAV_ITEMS = [
   { to: '/matrix', label: '混合矩阵与图库', icon: Grid3X3 },
   { to: '/puzzle', label: '附录4 表情拼图', icon: Puzzle },
   { to: '/self-check', label: '表情自检工作台', icon: Camera },
+  { to: '/notes', label: 'Obsidian 笔记', icon: StickyNote },
   { to: '/analytics', label: '混淆诊断与档案', icon: BarChart3 },
 ];
 
 export const Layout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const { state } = useLearning();
+  const { state, openNoteDrawer } = useLearning();
   const navigate = useNavigate();
 
   const matchingFigures = searchQuery.trim()
@@ -103,7 +106,21 @@ export const Layout: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2 sm:gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => openNoteDrawer()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold transition-colors"
+              title="随时做笔记 (Alt+N)"
+            >
+              <StickyNote className="w-3.5 h-3.5 text-amber-600" />
+              <span>随手笔记</span>
+              {state.notes.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px]">
+                  {state.notes.length}
+                </span>
+              )}
+            </button>
             <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-100 text-stone-700 font-medium">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
               <span>
@@ -200,6 +217,8 @@ export const Layout: React.FC = () => {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
         <Outlet />
       </main>
+
+      <QuickNoteDrawer />
 
       <footer className="border-t border-stone-200 bg-white py-5 text-center text-xs text-stone-500">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">

@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   buildConfusionMatrix,
   evaluateAnswer,
+  removeStudyNote,
   summarizeAttempts,
+  upsertStudyNote,
 } from '../learningStore';
 import { evaluatePuzzleCombination } from '../../data/puzzleRules';
 import { BOOK_FIGURES, FIGURE_BY_ID } from '../../data/figures';
@@ -14,7 +16,11 @@ import {
 } from '../../data/exercises';
 import { CHAPTER_MODULES } from '../../data/chapters';
 import { BLENDED_EMOTIONS } from '../../data/blendedMatrix';
-import type { FlashAttemptRecord } from '../../types/microexpression';
+import type {
+  FlashAttemptRecord,
+  LearningProgressState,
+  StudyNote,
+} from '../../types/microexpression';
 
 describe('learningStore & analytics', () => {
   it('evaluates primary and accepted blended emotion guesses accurately', () => {
@@ -73,6 +79,49 @@ describe('learningStore & analytics', () => {
     expect(matrix.surprise.fear).toBe(1);
     expect(matrix.fear.fear).toBe(1);
     expect(matrix.anger.fear).toBe(1);
+  });
+
+  it('upserts and removes StudyNote records cleanly', () => {
+    const initial: LearningProgressState = {
+      completedChapters: [],
+      completedExercises: [],
+      attempts: [],
+      selfChecks: [],
+      notes: [],
+    };
+    const noteA: StudyNote = {
+      id: 'n-1',
+      title: '愤怒辨识要点',
+      content: '双眉下压聚拢，双唇紧闭或方形张嘴',
+      tags: ['愤怒', '第6章'],
+      chapterId: 'ch6',
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    const noteB: StudyNote = {
+      id: 'n-2',
+      title: '厌恶特征',
+      content: '鼻梁皱起与上唇上抬',
+      tags: ['厌恶'],
+      chapterId: 'ch5',
+      createdAt: 2000,
+      updatedAt: 2000,
+    };
+
+    const s1 = upsertStudyNote(initial, noteA);
+    expect(s1.notes).toHaveLength(1);
+    expect(s1.notes[0].title).toBe('愤怒辨识要点');
+
+    const s2 = upsertStudyNote(s1, noteB);
+    expect(s2.notes).toHaveLength(2);
+    expect(s2.notes[0].id).toBe('n-2');
+
+    const s3 = upsertStudyNote(s2, { ...noteA, content: '补充微表情：一闪而逝的嘴唇紧抿', updatedAt: 3000 });
+    expect(s3.notes).toHaveLength(2);
+    expect(s3.notes.find((n) => n.id === 'n-1')?.content).toContain('嘴唇紧抿');
+
+    const s4 = removeStudyNote(s3, 'n-2');
+    expect(s4.notes.map((n) => n.id)).toEqual(['n-1']);
   });
 });
 

@@ -152,9 +152,22 @@ export interface SelfCheckEntry {
   imageDataUrl?: string;
 }
 
+export interface StudyNote {
+  id: string;
+  title: string;
+  content: string;
+  tags: string[];
+  chapterId?: string;
+  figureIds?: string[];
+  contextLabel?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface LearningProgressState {
   completedChapters: string[];
   completedExercises: string[];
   attempts: FlashAttemptRecord[];
   selfChecks: SelfCheckEntry[];
+  notes: StudyNote[];
 }

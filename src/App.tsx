@@ -9,6 +9,7 @@ import { MatrixLibraryPage } from './pages/MatrixLibraryPage';
 import { PuzzleStudioPage } from './pages/PuzzleStudioPage';
 import { SelfCheckPage } from './pages/SelfCheckPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { NotesPage } from './pages/NotesPage';
 
 export const App: React.FC = () => {
   return (
@@ -22,6 +23,7 @@ export const App: React.FC = () => {
             <Route path="matrix" element={<MatrixLibraryPage />} />
             <Route path="puzzle" element={<PuzzleStudioPage />} />
             <Route path="self-check" element={<SelfCheckPage />} />
+            <Route path="notes" element={<NotesPage />} />
             <Route path="analytics" element={<AnalyticsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
